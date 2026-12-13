@@ -725,7 +725,7 @@ function sm_selbsttest(array $ids, $datei)
  * Liegt eine Upgrade-Marke, und gilt sie noch?
  *
  * NEU MIT 2.8.3. Zu jeder Regel gehoert das Werkzeug, das sie findet
- * (CLAUDE.md, Abschnitt 6). Die Marke sperrt den Start von vzlogger,
+ * (Hausregeln, Abschnitt 6). Die Marke sperrt den Start von vzlogger,
  * solange sie juenger als eine Stunde ist; bricht eine Installation ab,
  * bleibt sie liegen - dann soll hier stehen, dass sie nicht mehr gilt und
  * weg darf. Gelesen wird die Datei, nicht eine zweite Liste.
@@ -746,7 +746,7 @@ function sm_marke_probe()
     }
     // Ein Hinweis, kein Kreuz: eine abgelaufene Marke haelt nichts mehr auf.
     // Sie ist der Rest einer abgebrochenen Installation und darf weg - ein
-    // rotes Kreuz dafuer waere ein Fehlalarm (CLAUDE.md, Abschnitt 6).
+    // rotes Kreuz dafuer waere ein Fehlalarm (Hausregeln, Abschnitt 6).
     return array(2, sprintf(sm_t('PRUEF.MARKE_ALT'), $alter));
 }
 

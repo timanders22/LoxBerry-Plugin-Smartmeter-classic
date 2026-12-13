@@ -147,7 +147,7 @@ fi
 # falsch (die Lehre aus postinstall.sh, 26.08.2026).
 #
 # Vier Ausgaenge, nicht zwei. "Konnte nicht geprueft werden" ist etwas
-# anderes als "in Ordnung" (CLAUDE.md, Abschnitt 6):
+# anderes als "in Ordnung" (Hausregeln, Abschnitt 6):
 #   0 = Werkseinstellung, nichts Eigenes
 #   1 = eigene Werte
 #   2 = nicht messbar (kein Arbeitsordner, keine Vorgabe, kein cmp)

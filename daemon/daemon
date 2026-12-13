@@ -102,7 +102,7 @@ if [ -f "$VZJSON" ] && [ -f "$VZCONF" ] && grep -Eq '"enabled"[[:space:]]*:[[:sp
 	# vzlogger.json schon zurueckgespielt hat, standen danach ZWEI
 	# vzlogger - der aus der Zeit vor dem Update lief weiter.
 	#
-	# Ohne lesbare Uhr faellt die Pruefung GESCHLOSSEN aus (CLAUDE.md,
+	# Ohne lesbare Uhr faellt die Pruefung GESCHLOSSEN aus (Hausregeln,
 	# Abschnitt 4): liefert "date" nichts - unter Last kann ein fork
 	# scheitern -, gilt die Marke.
 	# -------------------------------------------------------------------
