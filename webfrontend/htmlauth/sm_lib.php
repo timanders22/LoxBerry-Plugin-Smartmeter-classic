@@ -6,6 +6,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * laufen darueber, in allen Linien gleich (Auftrag des Hausherrn 12.11.2026); diese Linie uebergibt nur ihre
  * Beschreibung (sm_sicherung_beschreibung()). Antwortet als Einstieg mit 403. */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 /* 2.8.23: die erste Zeile jeder Textsicherung bis 2.8.22. sm_sicherung_text_wandeln() erkennt sie daran und setzt sie in
  * den Kopf _aus_textsicherung der umgewandelten Datei; der Uebersetzer sm_sicherung_alt_erkennen() erkennt diese daran
  * (Form wie WOLF-ISM-NG 3.1.22 und Kodi-NG 1.2.29; Entscheidung des Hausherrn 18.11.2026, Frage 37 der Nacht). Seit
@@ -360,23 +361,6 @@ function sm_json_schreiben($pfad, $daten, $rechte = null)
     return sm_atomar_schreiben($pfad, $z, $rechte);
 }
 
-/**
- * Einen Wert fuer das UDP-Relais des MQTT-Gateways unschaedlich machen.
- *
- * Das Gateway liest ZEILENWEISE und trennt Thema und Wert am Leerraum. Ein
- * Zeilenumbruch im Wert zerlegt die Uebertragung, und aus den Bruchstuecken
- * bildet das Gateway erfundene Themen.
- *
- * Diese Funktion gibt es in derselben Form in bin/fetch.php und in
- * bin/fetch_vzlogger.pl. Bis 2.3.14 hatte sie nur der klassische Weg - zwei
- * Wege, die dieselben Werte tragen sollen, behandeln sie gleich.
- */
-function sm_wert_saeubern($v)
-{
-    $wert = str_replace(array("\r\n", "\r", "\n", "\t"), ' ', (string) $v);
-    return trim(preg_replace('/ {2,}/', ' ', $wert));
-}
-
 /* ==================================================================
  * Die EINE Quelle: Feldnamen, Einheiten, Bedeutungen
  *
@@ -478,23 +462,6 @@ function sm_ve_name($praefix, $serial, $feld)
 function sm_check($serial, $feld)
 {
     return '\i' . $serial . ':' . $feld . ':\i\v';
-}
-
-/**
- * Die Quellenspalte der Bausteinliste fuer einen OBIS-Kanal.
- *
- * Der Feldname kommt aus sm_obis_feld(), also aus bin/sm_felder.json -
- * derselben Datei wie die Themen-Tabelle und der Dienst. Ist der Kanal
- * gar nicht eingestellt, sagt die Zeile das, statt einen virtuellen
- * Eingang vorzuschlagen, der nie einen Wert bekommt.
- */
-function sm_quelle_mqtt($obis, $felder)
-{
-    $feld = sm_obis_feld($obis);
-    $mono = '<span class="sm-mono">' . sm_e($feld) . '</span>';
-    return in_array($feld, $felder, true)
-        ? 'MQTT ' . $mono
-        : $mono . ' <i>(' . sm_e(sm_t('LOX.KANAL_FEHLT')) . ')</i>';
 }
 
 /* ==================================================================
@@ -1008,6 +975,8 @@ function sm_vorgaben()
          * Netzanschluss (leer = der einzige eingeschaltete). Fehlt der Schluessel, gilt aus. */
         'HAUS_ENERGIE_EIN' => '0',
         'HAUS_ENERGIE_ZAEHLER' => '',
+        'schaubild_takt' => '10',
+        'schaubild_steuern' => '0',
     );
 }
 
@@ -2241,6 +2210,17 @@ function sm_ansage_vorgaben()
     return array('tts' => ansage_werk_block(), 'ansage_regeln' => ansage_regeln_vorgaben(), 'ansage_haken' => array('zaehler' => 1), 'meldung' => meld_vorgaben(sm_meld_haken_vorgabe(), sm_meld_haken_vorgabe()), 'ansage_token_herkunft' => array(), 'ansage_aus_datei' => 0);
 }
 
+/** Der Satz, warum ein Schluessel der Sprachansagen nicht gilt (nie ein Wert); ohne Kennung des Moduls der allgemeine Satz. */
+function sm_ansage_warum($k, $w)
+{
+    $g = '';
+    if ($k === 'tts' && is_array($w)) { ansage_wert_pruefen(ansage_sicherung_bereinigen($w), $g, sm_ansage_modi()); }
+    if ($k === 'ansage_regeln' && is_array($w)) { ansage_regeln_wert($w, $g); }
+    if ($g === '') { return sm_t('ANSAGEPLUGIN.M_FEHL'); }
+    $t = ansage_kennung_text($g, sm_ansage_k());
+    return strpos($t, $k . '.') === 0 ? $t : $k . ': ' . $t;
+}
+
 /** Wertpruefung fuer die Sprachansagen: null = nicht meine Schluessel, sonst tauglich ja/nein. */
 function sm_ansage_wert($k, $w)
 {
@@ -2264,48 +2244,6 @@ function sm_ansage_wert($k, $w)
             return in_array($w, array(0, 1, '0', '1'), true);
     }
     return false;
-}
-
-/** Fuer die Sicherung: nie ein Sprechtoken, nie der Herkunftsvermerk. Ausgabeart, Ziele, Regeln und Haken reisen mit. */
-function sm_ansage_fuer_sicherung(array $c)
-{
-    unset($c['ansage_token_herkunft'], $c['ansage_aus_datei']);
-    if (isset($c['tts']) && is_array($c['tts'])) { $c['tts'] = ansage_sicherung_bereinigen($c['tts']); }
-    return $c;
-}
-
-/**
- * Vor dem Zurueckspielen. Eine Datei mit Sprechtoken wird abgewiesen (der Block wird unbrauchbar gemacht, die Wertpruefung nennt ihn). Die geltenden Token und der Vermerk bleiben.
- * Fehlt ein Schluessel (Sicherung einer aelteren Fassung), gilt der geltende Wert: Ein bewusstes AUS geht beim Zurueckspielen nicht verloren.
- */
-function sm_ansage_sicherung_vor($roh)
-{
-    $d = json_decode((string) $roh, true);
-    if (!is_array($d)) { return $roh; }
-    $inhalt = false;
-    foreach (array_keys($d) as $k) { if ((string) $k !== '' && ((string) $k)[0] !== '_') { $inhalt = true; } }
-    if (!$inhalt) { return $roh; }
-    $j = sm_ansage_cfg();
-    unset($d['ansage_token_herkunft'], $d['ansage_aus_datei']);
-    $jt = isset($j['tts']) && is_array($j['tts']) ? $j['tts'] : array();
-    if (array_key_exists('tts', $d)) {
-        $g = '';
-        $p = is_array($d['tts']) ? ansage_wert_pruefen($d['tts'], $g, sm_ansage_modi()) : null;
-        if (ansage_sicherung_mangel($d['tts']) || $p === null) {
-            $d['tts'] = 'ABGEWIESEN';
-        } else {
-            list($tv) = ansage_vervollstaendigen($p, 'aus');
-            $d['tts'] = ansage_sicherung_tokens_behalten($tv, $jt);
-        }
-    } else {
-        $d['tts'] = sm_tts($j);
-    }
-    foreach (array_diff(sm_ansage_schluessel(), array('tts', 'ansage_token_herkunft', 'ansage_aus_datei')) as $k) {
-        if (!array_key_exists($k, $d) && array_key_exists($k, $j)) { $d[$k] = $j[$k]; }
-    }
-    $d['ansage_token_herkunft'] = isset($j['ansage_token_herkunft']) && is_array($j['ansage_token_herkunft']) ? $j['ansage_token_herkunft'] : array();
-    $d['ansage_aus_datei'] = 1;
-    return (string) json_encode($d);
 }
 
 /**
@@ -2905,7 +2843,7 @@ function sm_sicherung_beschreibung()
 function sm_sicherung_wert($k, $w)
 {
     $aw = sm_ansage_wert($k, $w);
-    if ($aw !== null) { return $aw ? '' : sm_t('ANSAGEPLUGIN.M_FEHL') . ' (' . sm_e($k) . ')'; }
+    if ($aw !== null) { return $aw ? '' : sm_e(sm_ansage_warum((string) $k, $w)); }
     $falsch = function ($name) { return sprintf(sm_t('SICH.WERT_NAME'), sm_e($name)); };
     if ($k === 'KOEPFE') {
         if (!is_array($w) || ($w !== array() && array_keys($w) !== range(0, count($w) - 1))) { return $falsch('KOEPFE'); }
@@ -2953,8 +2891,11 @@ function sm_sicherung_wert($k, $w)
                     $gut = preg_match('/^[0-9]+$/', $v) && (int) $v >= 1 && (int) $v <= 65535;
                     break;
                 case 'READ': case 'SENDMQTT': case 'SENDUDP': case 'ENDPUNKT_EIN': case 'LASTGANG_EIN':
-                case 'HAUS_ENERGIE_EIN':
+                case 'HAUS_ENERGIE_EIN': case 'schaubild_steuern':
                     $gut = ($v === '0' || $v === '1');
+                    break;
+                case 'schaubild_takt':
+                    $gut = !schaubild_block_pruefen(array('takt' => $v));
                     break;
                 case 'HAUS_ENERGIE_ZAEHLER':
                     $gut = ($v === '' || sm_kopf_name_ok($v));
@@ -3724,16 +3665,6 @@ foreach ($sm_lib_gemein as $sm_lib_k) {
     }
 }
 unset($sm_lib_gemein, $sm_lib_k);
-
-/** Die Fassung des Plugins - eine Konstante, eine Stelle. */
-function sm_fassung()
-{
-    /* 21.11.2026 (Fassung im Titel, Entscheidung des Hausherrn): aus dem gemeinsamen Stueck fassung.php,
-     * fuer alle Linien gleich - LBSystem::pluginversion(<ordner>), Plugin-Datenbank ueber den Ordnernamen,
-     * plugin.cfg des entpackten Archivs; nichts gefunden: ''. */
-    require_once __DIR__ . '/fassung.php';
-    return plugin_fassung(__DIR__);
-}
 
 if (!function_exists('sm_meld_block')) {
 

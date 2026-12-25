@@ -45,6 +45,8 @@
 
 // Keine PHP-Meldung darf in den Datenstrom geraten: der Miniserver kann
 // zwischen einer Warnung und einem Messwert nicht unterscheiden.
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 

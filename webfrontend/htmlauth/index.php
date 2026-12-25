@@ -8,6 +8,9 @@
  * anderen Fall ab, und die Diagnose weist darauf hin.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 require_once 'loxberry_web.php';
 require_once __DIR__ . '/sm_lib.php';
 require_once __DIR__ . '/sm_test.php';
@@ -148,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
  * Dass die Liste damit von der Leiste und den Flaechen abweichen KANN, ist
  * der Preis. Dagegen steht keine Hoffnung, sondern die Zeile
  * "Passen Reiterliste, Leiste und Flaechen zusammen?" im Reiter Test. */
-$sm_reiter = array('tab-vzlogger', 'tab-legacy', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
+$sm_reiter = array('tab-vzlogger', 'tab-schaubild', 'tab-legacy', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
 $sm_reiter_ids = array();
 foreach ($sm_reiter as $sm_i) { $sm_reiter_ids[] = substr($sm_i, 4); }
 
@@ -188,6 +191,14 @@ $sm_legacy = sm_legacy_read();
  * traegt das Zugriffstoken; ohne es stuenden nach dem Zurueckspielen alle
  * Felder richtig, und der Miniserver bekaeme weiterhin 403.
  * ---------------------------------------------------------------- */
+$sm_bild = require __DIR__ . '/schaubild_linie.php';
+$sm_bild_felder = sm_fmt() . '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if (!$sm_ist_post) { schaubild_abruf($sm_bild, $sm_bild_felder); }
+if ($sm_ist_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($sm_bild_ok, $sm_bild_satz) = schaubild_absenden($sm_bild, $_POST);
+    if ($sm_bild_ok) { $sm_meldung = sm_e($sm_bild_satz); } else { $sm_fehler[] = sm_e($sm_bild_satz); }
+    $sm_tab = 'tab-schaubild';
+}
 /* Sprachansagen, eigenes Formular. Die Testansage spricht immer. */
 /* 2.8.27: Testmeldung an SignalBot (Knopf unter den Sprachansagen) - wie die Testansage darunter. */
 if ($sm_ist_post && isset($_POST['meld_test'])) {
@@ -949,7 +960,14 @@ if (class_exists('LBWeb')) {
 .sm-log { background: #1e1e1e; color: #ddd; font-family: monospace; font-size: 0.82em;
   padding: 10px; border-radius: 6px; max-height: 460px; overflow: auto; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe button, .sm-wrap .sm-btn {
   border: 0 !important; border-radius: 6px !important; padding: 9px 16px !important;
   font-size: 0.9em !important; cursor: pointer; color: #fff !important;
@@ -1067,6 +1085,9 @@ if ($sm_lcfg_read !== '1') {
   <a class="sm-tab<?php echo $sm_tab === 'tab-vzlogger' ? ' sm-active' : ''; ?>"
      data-ziel="tab-vzlogger" data-neuladen="1"
      href="index.php?form=vzlogger"><?php echo sm_t('TAB.VZ'); ?></a>
+  <a class="sm-tab<?php echo $sm_tab === 'tab-schaubild' ? ' sm-active' : ''; ?>"
+     data-ziel="tab-schaubild"
+     href="index.php?form=schaubild"><?php echo sm_e(sm_t('SCHAUBILD.REITER')); ?></a>
   <a class="sm-tab<?php echo $sm_tab === 'tab-legacy' ? ' sm-active' : ''; ?>"
      data-ziel="tab-legacy"
      href="index.php?form=legacy"><?php echo sm_t('TAB.LEGACY'); ?></a>
@@ -1299,6 +1320,12 @@ if ($sm_x3) { ?>
   </form>
 </div>
 <div class="sm-small"><?php echo sm_t('EINST.LADEN_HINT'); ?></div>
+</div>
+
+<!-- ============================== Schaubild ============================= -->
+<div class="sm-pane<?php echo $sm_tab === 'tab-schaubild' ? ' sm-active' : ''; ?>" id="tab-schaubild">
+<h2><?php echo sm_e(sm_t('SCHAUBILD.REITER')); ?></h2>
+<?php echo schaubild_reiter_html($sm_bild, $sm_bild_felder); ?>
 </div>
 
 <!-- =============================== Legacy =============================== -->
@@ -2563,5 +2590,6 @@ function smNameKopieren(k) {
     return false;
 }
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 
 <?php if (class_exists('LBWeb')) { LBWeb::lbfooter(); } ?>

@@ -712,6 +712,8 @@ function sm_selbsttest(array $ids, $datei)
     $add(sm_t('PRUEF.Z_REITER'), sm_reiter_probe($ids, $datei));
     $add(sm_t('PRUEF.Z_SMACTIVE'), sm_smactive_probe($ids, $datei));
     $add(sm_t('PRUEF.Z_FORM'), sm_formularprobe($datei));
+    list($sb_ok, $sb_satz) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $add(sm_t('SCHAUBILD.PRUEFUNG'), array($sb_ok ? 1 : 0, sm_e($sb_satz)));
     $add(sm_t('PRUEF.Z_GATEWAY'), sm_gateway_probe());
     // 2.8.27: faellt das Themen-Praefix auf einen gemeinsamen Bereich unter haus/ (Regeln/07)?
     $smg_hb = smg_pruef_praefix_haus(sm_legacy_read());

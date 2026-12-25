@@ -259,7 +259,7 @@ function sm_k_tagesabschluss($hist, $khist, array $stand, $jetzt)
     if ($fh !== false) {
         while (($z = fgets($fh)) !== false) {
             $f = explode(';', trim($z));
-            if (count($f) < 7 || !ctype_digit($f[0])) { continue; }
+            if (count($f) < 7 || !preg_match('/^[0-9]+\z/', $f[0])) { continue; }
             $st = (int) $f[0];
             if ($st < $gestern_beginn || $st >= $heute_beginn) { continue; }
             $zeilen++;

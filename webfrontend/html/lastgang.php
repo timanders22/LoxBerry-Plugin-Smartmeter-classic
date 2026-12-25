@@ -41,6 +41,8 @@
  * Kompatibel mit PHP 7.4 und PHP 8.x.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 
@@ -142,7 +144,7 @@ $sm_stunden = 48;
  * zurueck, also eine plausible Antwort ueber einen anderen Zeitraum als
  * erfragt (gemessen, Codebericht Nr. 9). Ohne stunden bleibt es bei 48. */
 if (isset($_GET['stunden'])) {
-    if (!is_string($_GET['stunden']) || !preg_match('/^[0-9]{1,5}$/', $_GET['stunden'])
+    if (!is_string($_GET['stunden']) || !preg_match('/^[0-9]{1,5}\z/', $_GET['stunden'])
         || (int) $_GET['stunden'] < 1 || (int) $_GET['stunden'] > 17520) {
         sm_lg_ende(400, 'STUNDEN_UNZULAESSIG');
     }
