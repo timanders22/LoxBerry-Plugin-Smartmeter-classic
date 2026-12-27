@@ -121,7 +121,7 @@ if [ -f "$VZJSON" ] && [ -f "$VZCONF" ] && grep -Eq '"enabled"[[:space:]]*:[[:sp
 			exit 0
 		fi
 		ALTER=$(( JETZT - SEIT ))
-		if [ "$ALTER" -ge 0 ] && [ "$ALTER" -lt 3600 ]; then
+		if [ "$ALTER" -ge -300 ] && [ "$ALTER" -lt 3600 ]; then
 			echo "`date` - vzlogger nicht gestartet: eine Aktualisierung dieses Plugins laeuft " >>$logfile
 			echo "`date` - End Init " >>$logfile
 			exit 0

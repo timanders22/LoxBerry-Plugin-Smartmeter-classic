@@ -10,6 +10,15 @@ mit **beiden** Lesewegen: dem klassischen Perl-Leser und vzlogger.
 > setzt ausschließlich auf vzlogger und hat den Legacy-Leser entfernt.
 > Einzelheiten und Lizenzangaben in [`NOTICE`](NOTICE).
 
+## Neu in 2.8.31
+
+- **Healthcheck in allen Plugins gleich:** Der Healthcheck läuft jetzt über ein gemeinsames Modul. Die Meldungen gibt es in Deutsch und Englisch, ein Fehler nennt den Namen des Plugins, und bricht die Selbstprüfung ab, steht das da statt eines Fragezeichens. Fehlende Haken im MQTT-Gateway V2 sind nur noch ein Hinweis, keine Warnung mehr.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- **Verlorene Einstellungen kommen zurück:** Fehlt eine Einstellungsdatei oder ist sie leer oder beschädigt, etwa nach einem Stromausfall, holt das Öffnen der Plugin-Seite sie aus der Zweitschrift zurück und sagt es. Das gilt für `smartmeter.cfg`, `vzlogger.json` und `vzlogger.conf`. Bisher schrieb die Seite statt einer verlorenen `smartmeter.cfg` die Werkseinstellungen, auch in die Zweitschrift; Leseköpfe und Token waren verloren.
+- Ist eine Einstellungsdatei beim Update leer oder beschädigt, bleibt die Zweitschrift erhalten und die Einstellungen kommen aus ihr zurück. Bisher legte das Update die Zweitschrift in diesem Fall nur beiseite (Endung `.alt`) und spielte sie nicht ein.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
+
 ## Neu in 2.8.30
 
 - **Neuer Reiter „Schaubild“:** Er zeigt den Bezug des Tages je Stunde mit der geschätzten Grundlast als Linie, bei eingeschalteter Kostenrechnung die Kosten je Stunde und der letzten Tage, dazu Bezug und Einspeisung der letzten sieben Tage. Alle Werte stammen aus den Dateien, die das Plugin ohnehin schreibt; geschaltet wird hier nichts.

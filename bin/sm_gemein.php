@@ -908,41 +908,6 @@ function smg_regeln($datei)
     return $r;
 }
 
-/**
- * Die Noncached-Lage im MQTT-Gateway V2 (Gruppe 35, N5): fuer jedes Thema in
- * $themen (unter dem Praefix) ein Eintrag in config/system/subscriptions.json
- * mit Haken (Id = Thema) und Noncached. Nur lesen. Rueckgabe
- * array(lage, fehlende Themen); lage 'ok' | 'fehlt' | 'kein_v2' (Gateway nicht V2)
- * | 'keine_datei' (subscriptions.json fehlt oder ist nicht lesbar).
- */
-function smg_v2_noncached_lage($home, $praefix, array $themen)
-{
-    $gen = @json_decode((string) @file_get_contents($home . '/config/system/general.json'), true);
-    $v = (is_array($gen) && isset($gen['Mqtt']['Gatewayversion'])) ? (int) $gen['Mqtt']['Gatewayversion'] : 0;
-    if ($v < 2) {
-        return array('kein_v2', array());
-    }
-    $d = @json_decode((string) @file_get_contents($home . '/config/system/subscriptions.json', false, null, 0, 4194304), true);
-    if (!is_array($d)) {
-        return array('keine_datei', array());
-    }
-    $liste = (isset($d['Subscriptions']) && is_array($d['Subscriptions'])) ? $d['Subscriptions'] : $d;
-    $nc = array();
-    foreach ($liste as $e) {
-        if (!is_array($e) || !isset($e['Id'])) { continue; }
-        // (string) true ist "1" - Haken als true, 1, "1" oder "true".
-        $an = isset($e['Noncached']) && is_scalar($e['Noncached'])
-            && in_array(strtolower((string) $e['Noncached']), array('1', 'true'), true);
-        $nc[(string) $e['Id']] = $an;
-    }
-    $fehlt = array();
-    foreach ($themen as $t) {
-        $id = trim((string) $praefix, '/') . '/' . $t;
-        if (empty($nc[$id])) { $fehlt[] = $id; }
-    }
-    return array($fehlt ? 'fehlt' : 'ok', $fehlt);
-}
-
 /* ---------------- MQTT 3.1.1 von Hand: kurze Sitzungen am Broker ---------------- */
 
 /** Restlaenge eines MQTT-Pakets. */

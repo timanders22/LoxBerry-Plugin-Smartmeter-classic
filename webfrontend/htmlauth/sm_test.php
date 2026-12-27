@@ -570,6 +570,9 @@ function sm_haken_probe()
 function sm_konfig_probe()
 {
     $p = sm_paths();
+    if (!empty(sm_konfig_heilen()['smartmeter.cfg'])) {
+        return array(0, sprintf(sm_t('MELD.GEHEILT'), 'smartmeter.cfg'));
+    }
     if (!is_file($p['legacy'])) {
         return array(0, sprintf(sm_t('PRUEF.CFG_FEHLT'), $p['legacy']));
     }
@@ -600,6 +603,9 @@ function sm_konfig_probe()
 function sm_vzjson_probe()
 {
     $p = sm_paths();
+    if (!empty(sm_konfig_heilen()['vzlogger.json'])) {
+        return array(0, sprintf(sm_t('MELD.GEHEILT'), 'vzlogger.json'));
+    }
     $lage = sm_vz_lage();
     if ($lage === 'fehlt') {
         return array(1, sm_t('PRUEF.VZJSON_FEHLT'));
@@ -743,8 +749,8 @@ function sm_marke_probe()
         return array(0, sm_t('PRUEF.MARKE_UNLESBAR'));
     }
     $alter = time() - (int) $roh;
-    if ($alter >= 0 && $alter < 3600) {
-        return array(2, sprintf(sm_t('PRUEF.MARKE_LAEUFT'), $alter));
+    if ($alter >= -300 && $alter < 3600) {
+        return array(2, sprintf(sm_t('PRUEF.MARKE_LAEUFT'), max(0, $alter)));
     }
     // Ein Hinweis, kein Kreuz: eine abgelaufene Marke haelt nichts mehr auf.
     // Sie ist der Rest einer abgebrochenen Installation und darf weg - ein
@@ -942,30 +948,21 @@ function sm_noncached_probe()
     if ($l['SENDMQTT'] !== '1') {
         return array(2, sm_t('PRUEF.GW_AUS'));
     }
-    if (!function_exists('smg_v2_noncached_lage')) {
-        return array(2, sm_t('PRUEF.NC_KEIN_V2'));
-    }
-    $alles = sm_cfg_read();
-    $vz = sm_vz_read();
-    $themen = array();
-    foreach (sm_noncached_themen() as $t) {
-        if ((strpos($t, 'status/') === 0 && ($l['READ'] === '1' || !empty($vz['enabled'])))
-            || (strpos($t, 'kosten/') === 0 && sm_cfg_get($alles, 'KOSTEN', 'AKTIV', '0') === '1')
-            || (strpos($t, 'abgleich/') === 0 && sm_cfg_get($alles, 'ABGLEICH', 'AKTIV', '0') === '1')) {
-            $themen[] = $t;
-        }
-    }
-    if (!$themen) {
+    $soll = sm_v2_soll();
+    if (!$soll) {
         return array(2, sm_t('PRUEF.HAKEN_KEINE'));
     }
-    list($lage, $fehlt) = smg_v2_noncached_lage(sm_paths()['home'], $l['MQTTTOPIC'], $themen);
-    if ($lage === 'ok') {
-        return array(1, sprintf(sm_t('PRUEF.NC_OK'), count($themen)));
+    if (sm_gateway_fassung() < 2) {
+        return array(2, sm_t('PRUEF.NC_KEIN_V2'));
     }
-    if ($lage === 'fehlt') {
-        return array(0, sprintf(sm_t('PRUEF.NC_FEHLT'), count($fehlt), implode(', ', $fehlt)));
+    $abo = gesund_abos(gesund_json(sm_paths()['home'] . '/config/system/subscriptions.json'));
+    if ($abo === null) {
+        return array(2, sm_t('PRUEF.NC_KEINE_DATEI'));
     }
-    return array(2, $lage === 'keine_datei' ? sm_t('PRUEF.NC_KEINE_DATEI') : sm_t('PRUEF.NC_KEIN_V2'));
+    list($ok, $fehlt, $ohne) = gesund_haken_abgleich($soll, $abo);
+    $fehlt = array_merge($fehlt, $ohne);
+    return array($ok, $ok === 1 ? sprintf(sm_t('PRUEF.NC_OK'), count($soll))
+        : sprintf(sm_t('PRUEF.NC_FEHLT'), count($fehlt), implode(', ', $fehlt)));
 }
 
 /* ==================================================================

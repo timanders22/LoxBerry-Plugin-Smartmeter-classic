@@ -218,11 +218,11 @@ function sm_koepfe_anlegen()
         $namen[] = $serial;
         $neu = true;
     }
-    if ($neu) {
-        sm_cfg_write($alles);
-        sm_log('Neuer Lesekopf eingetragen: ' . implode(', ', $namen));
+    if (!$neu || !sm_cfg_write($alles)) {
+        return false;
     }
-    return $neu;
+    sm_log('Neuer Lesekopf eingetragen: ' . implode(', ', $namen));
+    return true;
 }
 
 /** Die eingerichteten Lesekoepfe mit ihren Werten. */

@@ -396,8 +396,7 @@ function sm_katalog()
         return $k;
     }
     // Gelesen wird der Katalog von smg_katalog() aus bin/sm_gemein.php -
-    // derselben Stelle, aus der ihn healthcheck und der unangemeldete
-    // Endpunkt holen. Hier stand bis 2.3.14 eine zweite, wortgleiche
+    // derselben Stelle, aus der ihn sm_abgleich.php und sm_historie.php holen. Hier stand bis 2.3.14 eine zweite, wortgleiche
     // Auswertung desselben JSON. Zwei Leser derselben Datei laufen genau
     // so lange gleich, bis einer von beiden gepflegt wird.
     $k = array('obis' => array(), 'felder' => array());
@@ -502,9 +501,8 @@ function sm_mqtt_gateway_info()
     if (!is_array($d) || !isset($d['Mqtt']) || !is_array($d['Mqtt'])) {
         return null;
     }
-    $auto = isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : '';
     $m = array(
-        'autostart' => in_array((string) $auto, array('1', 'true'), true),
+        'autostart' => gesund_autostart(isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : null),
         'fassung'   => isset($d['Mqtt']['Gatewayversion']) ? (int) $d['Mqtt']['Gatewayversion'] : 0,
         'udpin'     => isset($d['Mqtt']['Udpinport']) ? (int) $d['Mqtt']['Udpinport'] : 0,
     );
@@ -718,6 +716,9 @@ function sm_vz_lage()
 
 function sm_vz_write($cfg)
 {
+    if (sm_konfig_gesperrt('vzlogger.json')) {
+        return false;
+    }
     // 0600 (Gruppe 35, T1-1 A) - wie smartmeter.cfg.
     if (!sm_json_schreiben(sm_paths()['vzjson'], $cfg, 0600)) {
         return false;
@@ -809,12 +810,14 @@ function sm_vz_conf_schreiben($cfg)
 function sm_cfg_read()
 {
     $datei = sm_paths()['legacy'];
+    return is_readable($datei) ? sm_cfg_zerlegen((string) @file_get_contents($datei)) : array();
+}
+
+function sm_cfg_zerlegen($text)
+{
     $alles = array();
-    if (!is_readable($datei)) {
-        return $alles;
-    }
     $abschnitt = 'MAIN';
-    foreach ((array) @file($datei, FILE_IGNORE_NEW_LINES) as $z) {
+    foreach (explode("\n", $text) as $z) {
         $z = trim($z);
         if ($z === '' || $z[0] === ';' || $z[0] === '#') {
             continue;
@@ -838,6 +841,9 @@ function sm_cfg_read()
 /** Die ganze Datei zurueckschreiben - unteilbar, mit Rechten vor dem Inhalt. */
 function sm_cfg_write($alles)
 {
+    if (sm_konfig_gesperrt('smartmeter.cfg')) {
+        return false;
+    }
     $z = "; Smartmeter classic\n; Geschrieben von der Oberflaeche.\n\n";
     // MAIN zuerst - so war die Datei schon immer aufgebaut.
     $reihenfolge = array_merge(array('MAIN'),
@@ -909,6 +915,85 @@ function sm_zweitschrift_ziehen($name)
         return false;
     }
     return true;
+}
+
+/** Traegt dieser Inhalt Einstellungen? smartmeter.cfg: Werte in [MAIN], keine Platzhalter; die vzLogger-Dateien: JSON mit ihrem Merkmal. */
+function sm_konfig_hat_inhalt($name, $text)
+{
+    if (!is_string($text) || strpos($text, "\0") !== false) {
+        return false;
+    }
+    if ($name !== 'smartmeter.cfg') {
+        $d = json_decode($text, true);
+        return is_array($d) && array_key_exists($name === 'vzlogger.json' ? 'enabled' : 'meters', $d);
+    }
+    return strpos($text, 'REPLACEBY') === false && !empty(sm_cfg_zerlegen($text)['MAIN']);
+}
+
+/** Ist $text der abgeschnittene Anfang von $ganz? Ein am Zeilenende von Hand gekuerzter Stand mit FORMKEY gilt nicht als abgeschnitten. */
+function sm_konfig_abgeschnitten($text, $ganz)
+{
+    $a = rtrim($text);
+    return strlen($a) < strlen(rtrim($ganz)) && strncmp($a, $ganz, strlen($a)) === 0
+        && (substr($text, -1) !== "\n" || sm_cfg_get(sm_cfg_zerlegen($text), 'MAIN', 'FORMKEY') === '');
+}
+
+/** Der Inhalt der Zweitschrift, wenn sie Einstellungen traegt und die Datei selbst fehlt, leer, beschaedigt oder abgeschnitten ist; sonst null. */
+function sm_konfig_verloren($name)
+{
+    $p = sm_paths();
+    $zweit = sm_zweitschrift_pfad($name);
+    $z = (string) $p['home'] !== '' && is_file($zweit) ? @file_get_contents($zweit) : false;
+    if (!sm_konfig_hat_inhalt($name, $z)) {
+        return null;
+    }
+    $datei = $p['config'] . '/' . $name;
+    clearstatcache(true, $datei);
+    $roh = is_file($datei) ? @file_get_contents($datei) : '';
+    return sm_konfig_hat_inhalt($name, $roh) && !sm_konfig_abgeschnitten($roh, $z) ? null : $z;
+}
+
+/** Solange die Datei verloren und die Zweitschrift heil ist, wird nichts geschrieben: Es waeren Vorgaben, auch in die Zweitschrift. */
+function sm_konfig_gesperrt($name)
+{
+    if (sm_konfig_verloren($name) === null) {
+        return false;
+    }
+    sm_log_wenn_neu('gesperrt_' . $name, $name . ' NICHT geschrieben: Die Datei fehlt oder ist beschaedigt, die Zweitschrift ist heil. '
+                    . 'Das Oeffnen der Plugin-Seite holt sie zurueck.', 'WARN');
+    return true;
+}
+
+/**
+ * Fehlende, leere oder beschaedigte Einstellungsdateien aus ihren Zweitschriften zurueckholen, jede fuer sich. Nur die
+ * angemeldete Oberflaeche ruft mit true, vor dem ersten Lesen. Rueckgabe array(Datei => true zurueckgeholt | false
+ * gescheitert), auch fuer spaetere Aufrufe derselben Anfrage (Reiter Test).
+ */
+function sm_konfig_heilen($jetzt = false)
+{
+    static $aus = array();
+    if (!$jetzt || sm_upgrade_laeuft()) {
+        return $aus;
+    }
+    foreach (array('smartmeter.cfg', 'vzlogger.json', 'vzlogger.conf') as $name) {
+        $z = sm_konfig_verloren($name);
+        if ($z === null) {
+            continue;
+        }
+        $datei = sm_paths()['config'] . '/' . $name;
+        $roh = is_file($datei) ? @file_get_contents($datei) : '';
+        $rest = trim((string) preg_replace('/^[ \t]*[;#\[].*$/m', '', (string) $roh), " \t\r\n");
+        $aufheben = $rest !== '' && $rest !== '{}';
+        $aus[$name] = is_string($roh) && (!$aufheben || sm_atomar_schreiben($datei . '.kaputt', $roh, 0600))
+            && sm_atomar_schreiben($datei, $z, 0600);
+        if ($aus[$name]) {
+            sm_log($name . ' fehlte, war leer oder beschaedigt und wurde aus der Zweitschrift zurueckgeholt'
+                   . ($aufheben ? ' (der vorige Inhalt liegt als ' . $name . '.kaputt daneben)' : '') . '.', 'WARN');
+        } else {
+            sm_log_wenn_neu('heilen_' . $name, $name . ' liess sich nicht aus der Zweitschrift zurueckholen.', 'ERROR');
+        }
+    }
+    return $aus;
 }
 
 /** Einzelne Werte in einem Abschnitt setzen. */
@@ -1518,7 +1603,7 @@ function sm_upgrade_laeuft()
         return false;
     }
     $alter = time() - (int) $roh;
-    return ($alter >= 0 && $alter < 3600);
+    return ($alter >= -300 && $alter < 3600);
 }
 
 /**
@@ -2044,6 +2129,23 @@ function sm_noncached_themen()
         return smg_noncached_themen(sm_abgleich_regeln());
     }
     return array('status/ok', 'status/zaehler', 'kosten/quelle_ok', 'abgleich/quelle_ok', 'abgleich/1/ok');
+}
+
+/** Die Haken, die im Gateway V2 stehen sollen (gesund_haken_abgleich()): die Noncached-Themen der eingeschalteten Gruppen. */
+function sm_v2_soll()
+{
+    $l = sm_legacy_read();
+    $alles = sm_cfg_read();
+    $an = array('status' => $l['READ'] === '1' || !empty(sm_vz_read()['enabled']),
+                'kosten' => sm_cfg_get($alles, 'KOSTEN', 'AKTIV', '0') === '1',
+                'abgleich' => sm_cfg_get($alles, 'ABGLEICH', 'AKTIV', '0') === '1');
+    $aus = array();
+    foreach (sm_noncached_themen() as $t) {
+        if (empty($an[substr($t, 0, (int) strpos($t, '/'))])) { continue; }
+        $id = trim((string) $l['MQTTTOPIC'], '/') . '/' . $t;
+        $aus[] = array('thema' => $id, 'name' => $id, 'noncached' => true);
+    }
+    return $aus;
 }
 
 /** Eine Zeile der Namenstabelle fuer ein Feld des Katalogs (Einheit und Grenzen je Leseweg). */
@@ -3641,6 +3743,7 @@ function sm_vorlage_status($praefix)
  * Datei dann als "laeuft schon" und kehrt zurueck.
  * ================================================================== */
 require_once __DIR__ . '/sm_legacy.php';
+require_once __DIR__ . '/gesund.php';
 
 /* ==================================================================
  * Der gemeinsame Vorlauf der drei Baeume
@@ -3735,5 +3838,57 @@ function sm_meld_test()
     $r = meld_testmeldung(sm_meld_k());
     sm_log('Testmeldung an SignalBot: ' . ($r[0] ? 'angenommen' : 'nicht angenommen'));
     return $r;
+}
+
+/* ---------- Healthcheck (gesund.php) ---------- */
+
+/** Die Lesekoepfe: array(juengstes Alter oder -1, stumme mit Bezeichnung oder KOPF<n>, Zahl). */
+function sm_gesund_koepfe(array $alles, array $vz, $grenze)
+{
+    $alter = -1;
+    $stumm = array();
+    $lage = smg_kopf_lage(sm_paths()['shm'], smg_koepfe($alles, $vz), $grenze);
+    foreach ($lage as $n => $k) {
+        if ($k['alter'] >= 0 && ($alter < 0 || $k['alter'] < $alter)) { $alter = $k['alter']; }
+        $name = sm_cfg_get($alles, $k['serial'], 'NAME');
+        if (!$k['ok']) { $stumm[] = $name !== '' && $name !== $k['serial'] ? $name : 'KOPF' . ($n + 1); }
+    }
+    return array($alter, $stumm, count($lage));
+}
+
+/** Die Fakten fuer den Healthcheck. Frist der Messung: smg_alter_grenze(), das Dreifache des Abfragetakts. */
+function sm_gesund_lage()
+{
+    $p = sm_paths();
+    $alles = sm_cfg_read();
+    $main = sm_legacy_read();
+    $vz = sm_vz_read();
+    $lg_an = $main['READ'] === '1';
+    $vz_an = !empty($vz['enabled']);
+    $mit_profil = array_filter(sm_koepfe(), function ($k) { return !empty($k['METER']); });
+    $kaputt = gesund_b_konfig((is_file($p['legacy']) && !$alles) || sm_vz_lage() === 'kaputt');
+    $aus = array('bereit' => $lg_an || $vz_an, 'befunde' => array($kaputt));
+    if (!$aus['bereit']) {
+        $aus['befunde'][] = $mit_profil ? gesund_b_aus() : ($kaputt ? null : gesund_b_einrichten());
+        return $aus;
+    }
+    $grenze = sm_alter_grenze();
+    list($alter, $stumm, $zahl) = sm_gesund_koepfe($alles, $vz, $grenze);
+    $aus['befunde'] = array_merge($aus['befunde'], array(
+        $lg_an && $vz_an ? array(3, sm_t('PRUEF.DIENST_BEIDE')) : null,
+        $vz_an ? gesund_b_dienst(true, (bool) sm_vz_pids()) : null,
+        !$vz_an && !$mit_profil ? gesund_b_fehlt(array(sm_t('LG.LABEL_PROFIL'))) : null,
+        $zahl > 0 && ($grenze > 0 || $alter < 0) ? gesund_b_alter('MESSUNG', $alter, $grenze > 0 ? $grenze : GESUND_HOCHFAHREN) : null,
+        $grenze <= 0 && $alter >= 0 ? array(6, sprintf(sm_t('GESUND.NUR_START'), gesund_dauer($alter))) : null,
+        $alter >= 0 && ($grenze <= 0 || $alter <= $grenze) ? gesund_b_stumm($stumm) : null,
+        gesund_b_rechte($p['legacy']),
+        gesund_b_rechte($p['vzjson']),
+    ));
+    $hb = smg_pruef_praefix_haus($main);
+    if ($hb[0] === 0) { $aus['befunde'][] = array(4, sm_t('HAUSBEREICH.F_TEST') . ' ' . $hb[1]); }
+    $aus['gut'] = gesund_gut('MESSUNG', $alter, $zahl > 1 ? sprintf(sm_t('GESUND.KOEPFE'), $zahl) : '');
+    $aus['mqtt'] = $main['SENDMQTT'] === '1' ? 'udp' : '';
+    $aus['haken'] = $main['SENDMQTT'] === '1' ? sm_v2_soll() : null;
+    return $aus;
 }
 }

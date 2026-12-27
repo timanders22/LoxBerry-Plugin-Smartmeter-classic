@@ -99,6 +99,8 @@ function sm_fsel_extra($formular, $feld, $optionen)
     return '<option value="' . sm_e($v) . '" selected>' . sm_e($v) . ' (' . sm_t('ALLG.UNGUELTIG') . ')</option>';
 }
 
+$sm_geheilt = sm_konfig_heilen(true);
+
 /* Die Konfiguration einmal vervollstaendigen.
  *
  * Ergaenzen heisst: beim Lesen tritt die Vorgabe ein, und "fehlt" ist von
@@ -1026,6 +1028,10 @@ if (class_exists('LBWeb')) {
 <div class="sm-alert sm-info"><ul>
 <?php foreach ($sm_notizen as $n) { echo '<li>' . $n . '</li>'; } ?>
 </ul></div>
+<?php } ?>
+<?php foreach ($sm_geheilt as $sm_n => $sm_gut) { ?>
+<div class="sm-alert sm-warn"><?php printf(sm_t($sm_gut ? 'MELD.GEHEILT' : 'FEHLER.NICHT_GEHEILT'),
+  '<span class="sm-mono">' . sm_e($sm_n) . '</span>'); ?></div>
 <?php } ?>
 <?php if ($sm_ergaenzt) { ?>
 <div class="sm-alert sm-info"><?php printf(sm_t('MELD.ERGAENZT'),

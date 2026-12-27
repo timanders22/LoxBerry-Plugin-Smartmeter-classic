@@ -819,7 +819,7 @@ sub upgrade_laeuft
 	$seit =~ s/\s//g;
 	return 0 if $seit !~ /^\d+$/;
 	my $alter = time() - $seit;
-	return ( $alter >= 0 && $alter < 3600 ) ? 1 : 0;
+	return ( $alter >= -300 && $alter < 3600 ) ? 1 : 0;
 }
 
 sub vz_laeuft

@@ -27,6 +27,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 ARGV0=$0 # Zero argument is shell command
 #echo "<INFO> Command is: $ARGV0"
@@ -92,6 +94,7 @@ if [ -z "$ARGV5" ] || [ ! -d "$ARGV5/config/plugins" ] || [ ! -d "$ARGV5/data/pl
 fi
 if [ -n "$ARGV3" ] && [ -n "$ARGV5" ]; then
 	SM_MARKE="$ARGV5/data/plugins/$ARGV3.upgrade_laeuft"
+	[ -f "$SM_MARKE" ] && SM_MARKE_VORHER=1
 	mkdir -p "$ARGV5/data/plugins" 2>/dev/null
 	# Die Umleitung in eine Unterschale: scheitert sie (Datenordner nur
 	# lesbar), meldet die SCHALE "cannot create ..." auf die Fehlerausgabe -
@@ -294,7 +297,7 @@ if [ "$SM_SICH_OK" = "1" ]; then
 			if cp -p "$HIST_QUELLE/$HIST_F" "$HIST_SICHER/$HIST_F" 2>/dev/null && cmp -s "$HIST_QUELLE/$HIST_F" "$HIST_SICHER/$HIST_F"; then
 				HIST_N=$((HIST_N + 1))
 			else
-				echo "<WARNING> $HIST_F liess sich nicht sichern - die Historie geht beim Update verloren."
+				echo "<WARNING> $HIST_F liess sich nicht sichern."
                 ZS_FEHL="$ZS_FEHL $HIST_F"
 			fi
 		fi
@@ -431,10 +434,38 @@ NETZ_CFG="$NETZ_BASE/config/plugins/$NETZ_PDIR"
 # Datei, die ihr Merkmal traegt, ueber eine temporaere Datei (0600) und mv.
 # Gemeldet wird das Ergebnis.
 # ===========================================================================
+sm_heil() {   # $1 Datei, $2 Merkmal: Inhalt ohne Platzhalter und Nullbytes?
+    [ -s "$1" ] && grep -qF -- "$2" "$1" 2>/dev/null && ! grep -q 'REPLACEBY' "$1" 2>/dev/null \
+        && [ "$(tr -d '\0' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] || return 1
+    [ "$2" = "[MAIN]" ] || ! command -v php >/dev/null 2>&1 \
+        || php -r 'exit(is_array(json_decode((string) @file_get_contents($argv[1]), true)) ? 0 : 1);' -- "$1" 2>/dev/null
+}
+# Seit 2.8.23 folgt die Zweitschrift jedem Speichern. Fehlt die Datei oder ist sie leer, beschaedigt oder abgeschnitten,
+# ist die Zweitschrift der gueltige Stand.
+sm_zweit_besser() {   # $1 Datei, $2 Zweitschrift, $3 Merkmal
+    # Nach einem abgebrochenen Update fehlt sm_lib.php oder ist schon die neue.
+    sm_lib="$NETZ_BASE/webfrontend/htmlauth/plugins/$NETZ_PDIR/sm_lib.php"
+    if [ -z "${SM_MARKE_VORHER:-}" ] && [ -f "$sm_lib" ]; then
+        grep -q 'function sm_zweitschrift_ziehen' "$sm_lib" 2>/dev/null || return 1
+    fi
+    sm_heil "$2" "$3" || return 1
+    sm_heil "$1" "$3" || return 0
+    sm_n=$(wc -c < "$1")
+    [ -n "$(tail -c 1 "$1")" ] && [ "$sm_n" -lt $(($(wc -c < "$2") - 1)) ] && head -c "$sm_n" "$2" | cmp -s - "$1"
+}
 netz_zweitschrift() {
     # $1 = Dateiname im Konfigurationsordner, $2 = Merkmal (feste Zeichenfolge)
     quelle="$NETZ_CFG/$1"
     zweit="$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.$1"
+    if [ ! -L "$zweit" ] && sm_zweit_besser "$quelle" "$zweit" "$2"; then
+        [ -s "$quelle" ] && mv -f "$SICHERUNG/config/$1" "$SICHERUNG/config/$1.kaputt" 2>/dev/null && chmod 0600 "$SICHERUNG/config/$1.kaputt" 2>/dev/null
+        if zs_hinlegen "$zweit" "$SICHERUNG/config/$1"; then
+            echo "<WARNING> $1 fehlt, ist leer oder beschaedigt - nach dem Update gilt der Stand der Zweitschrift."
+        else
+            echo "<WARNING> $1 fehlt, ist leer oder beschaedigt - das Oeffnen der Plugin-Seite holt den Stand der Zweitschrift zurueck."
+        fi
+        return 0
+    fi
     if [ -e "$zweit" ] || [ -L "$zweit" ]; then
         rm -rf "${zweit:?}.alt" 2>/dev/null
         if mv -f "$zweit" "$zweit.alt" 2>/dev/null; then
@@ -447,8 +478,8 @@ netz_zweitschrift() {
         echo "<INFO> $1 fehlt oder ist leer - keine Zweitschrift angelegt."
         return 0
     fi
-    if ! grep -qF -- "$2" "$quelle" 2>/dev/null; then
-        echo "<WARNING> $1 traegt das Merkmal $2 nicht (beschaedigt?) - keine Zweitschrift angelegt."
+    if ! grep -q 'REPLACEBY' "$quelle" 2>/dev/null && ! sm_heil "$quelle" "$2"; then
+        echo "<WARNING> $1 ist beschaedigt oder traegt das Merkmal $2 nicht - keine Zweitschrift angelegt."
         return 0
     fi
     # Gruppe 35 (2.8.13, T1-1 B/E1): eine Datei mit Platzhalter ist die Werkseinstellung, keine
