@@ -10,6 +10,19 @@ mit **beiden** Lesewegen: dem klassischen Perl-Leser und vzlogger.
 > setzt ausschließlich auf vzlogger und hat den Legacy-Leser entfernt.
 > Einzelheiten und Lizenzangaben in [`NOTICE`](NOTICE).
 
+## Neu in 2.8.32
+
+- **Kein Fehlalarm nach einem Neustart:** Bei den Abfragetakten 30 Minuten und stündlich meldete das Plugin nach dem Hochfahren „Der Stromzähler antwortet nicht mehr“, obwohl der Zähler noch gar nicht abgefragt war. Jetzt kommt die Meldung ohne jeden Messwert erst nach dem Dreifachen des Abfragetakts, frühestens nach 15 Minuten. Dasselbe gilt für einen neu eingetragenen Lesekopf, auch im Healthcheck.
+- Springt die Uhr nach dem Hochfahren vor, löst das keine Meldung mehr aus; die Wartezeit beginnt dann neu. Bei langem Abfragetakt wartet das Plugin wenigstens eine weitere Abfrage ab.
+- **Ausfallmeldung auch ohne MQTT:** Ist die MQTT-Ausgabe der Zählerwerte ausgeschaltet, kommen „Der Stromzähler antwortet nicht mehr“ und die Entwarnung jetzt trotzdem. Bisher blieben beide aus, obwohl der Healthcheck den Ausfall zeigte.
+- **Abfrage ausgeschaltet:** Schalten Sie die Abfrage während einer gemeldeten Störung aus, ist diese ohne Entwarnung erledigt. Schweigt der Zähler nach dem Einschalten weiter, wird das neu gemeldet; antwortet er, kommt keine Nachricht. Bisher blieb eine anhaltende Störung nach dem Einschalten stumm, und eine Entwarnung konnte Wochen später kommen.
+- Kommt der Zähler zurück, während die Störungsmeldung noch auf den Versand wartet, entfallen jetzt beide Meldungen. Bisher ging an SignalBot nur „antwortet nicht mehr“ hinaus und die Entwarnung fehlte.
+- Fällt ein Ereignis an, während gerade eine Ansage oder Meldung hinausgeht, folgt es jetzt unmittelbar danach. Bisher blieb es liegen, bis das nächste Ereignis kam, und verfiel nach zehn Minuten.
+- **Behoben – Meldung ging verloren:** Ließ sich „antwortet nicht mehr“ oder die Entwarnung in dem Augenblick nicht weitergeben, etwa weil der LoxBerry überlastet war, blieb sie aus. Jetzt versucht es das Plugin beim nächsten Lauf erneut. Hängt die Weitergabe, bricht das Plugin sie nach 15 Sekunden ab; bisher standen so lange auch Verlauf und Lebenszeichen.
+- **Ansagen und SignalBot:** Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Wer die Ansage ausschaltet, während eine Meldung noch auf das Ende der Sperre wartet, bekommt sie über SignalBot, sofern das eingeschaltet ist.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+- **SignalBot ohne Broker:** Ist der MQTT-Broker gerade nicht erreichbar, holt das Plugin die Meldung nach, sobald er wieder da ist, auch die Entwarnung. Bisher ging sie verloren.
+
 ## Neu in 2.8.31
 
 - **Healthcheck in allen Plugins gleich:** Der Healthcheck läuft jetzt über ein gemeinsames Modul. Die Meldungen gibt es in Deutsch und Englisch, ein Fehler nennt den Namen des Plugins, und bricht die Selbstprüfung ab, steht das da statt eines Fragezeichens. Fehlende Haken im MQTT-Gateway V2 sind nur noch ein Hinweis, keine Warnung mehr.
@@ -107,7 +120,7 @@ mit **beiden** Lesewegen: dem klassischen Perl-Leser und vzlogger.
 
 **Ab dieser Fassung sind die Sprachansagen ab Werk an, auch nach einem Update, wenn Sie die Ausgabeart nie gespeichert haben.** Eine gespeicherte Einstellung bleibt, wie sie ist, auch „aus“. **Ausschalten:** Reiter *Einstellungen*, Abschnitt *Sprachansagen*, Ausgabeart **„aus“** wählen und speichern; das bleibt auch nach jedem weiteren Update aus.
 
-* **Was angesagt wird:** der Zähler antwortet seit 15 Minuten nicht, und wieder da (nur nach einer angesagten Störung). In der Nachtruhe schweigt das, auch die Rückkehr, und nichts wird nachgeholt: Ein Ausfall, der nachts beginnt und morgens noch anhält, wird nicht mehr angesagt. Der Reiter *Test* zeigt ihn weiter.
+* **Was angesagt wird:** der Zähler antwortet seit mindestens 15 Minuten nicht, und wieder da (nur nach einer angesagten Störung). In der Nachtruhe schweigt das, auch die Rückkehr, und nichts wird nachgeholt: Ein Ausfall, der nachts beginnt und morgens noch anhält, wird nicht mehr angesagt. Der Reiter *Test* zeigt ihn weiter.
 * **Wohin:** ab Werk zugleich Loxone Music Server (braucht seine Adresse), Google-Lautsprecher über Chromecast4lox (braucht dort ein Standardgerät oder hier den Namen) und Amazon Echo über Alexa-NG. Ein Ziel, das nicht bereitsteht, wird ohne Fehler übergangen; der Abschnitt *Sprachansagen* sagt, was ihm fehlt. Das Sprechtoken der beiden Plugins müssen Sie nicht abschreiben: Es wird übernommen, in der Konfiguration gespeichert und nachgezogen; ein von Hand eingetragenes bleibt.
 * **Wann nicht:** Nachtruhe 22 bis 7 Uhr (einstellbar, wird nicht nachgeholt; Dringendes spricht trotzdem), dieselbe Ansage höchstens einmal in 30 Minuten (einstellbar) und solange Loxone das retained MQTT-Thema `haus/ansage/ruhe` auf 1 setzt (das gilt auch für Dringendes). Die Testansage spricht immer. Ausgabeart, Ziele und Regeln reisen in der Sicherung mit, das Sprechtoken nie.
 * **Der Dienst wartet nicht auf Lautsprecher:** Gesprochen wird in einem eigenen Vorgang.

@@ -104,6 +104,16 @@ function smg_alter_grenze($cron, $vz_an)
 }
 
 /**
+ * So viele Sekunden muss ein Ausfall beobachtet sein, bevor er gemeldet wird: mindestens 15 Minuten und so lange, dass
+ * wenigstens eine weitere Abfrage faellig war. Hat noch kein Kopf veraltete Werte, sondern nur keine ($nie: nach dem
+ * Hochfahren oder neu eingetragen), gilt die ganze Altersgrenze.
+ */
+function smg_meldefrist($grenze, $nie)
+{
+    return max(900, $nie ? (int) $grenze : (int) ($grenze / 3) + 300);
+}
+
+/**
  * Einen Wert fuer das UDP-Relais des MQTT-Gateways unschaedlich machen.
  *
  * Das Gateway liest ZEILENWEISE und trennt Thema und Wert am Leerraum. Ein

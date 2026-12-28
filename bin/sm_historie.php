@@ -321,36 +321,49 @@ function sm_h_putzen()
 }
 
 /**
- * Die Ansage "Zaehler antwortet nicht" (seit 2.8.15): an die Bruecke, nur wenn es etwas zu sagen geben kann: gestoert in jedem Lauf (die Frist rechnet die Bruecke), in Ordnung nur beim Wechsel.
- * Der Merker liegt im Speicher; nach einem Neustart fragt der erste Lauf einmal nach. Die Bruecke legt nur hin, gesprochen wird in einem eigenen Vorgang.
+ * Die Ansage "Zaehler antwortet nicht" (seit 2.8.15): an die Bruecke, nur wenn es etwas zu sagen geben kann: gestoert in jedem Lauf (die Frist rechnet die Bruecke), in Ordnung und ausgeschaltet ($gestoert null) nur beim Wechsel.
+ * Der Merker liegt im Speicher; nach einem Neustart fragt der erste Lauf einmal nach. Wartet noch eine Meldung auf den Broker oder antwortet die Bruecke nicht, geht der Ruf in jedem Lauf hinaus. Die Bruecke legt nur hin, gesprochen wird in einem eigenen Vorgang.
  */
-function sm_h_ansage($gestoert)
+function sm_h_ansage($gestoert, $frist)
 {
-    global $SM_SHM, $sm_ordner;
+    global $SM_SHM, $SM_DATA, $sm_home, $sm_ordner;
     $f = $SM_SHM . '/ansage_merk';
-    if (!$gestoert && (string) @file_get_contents($f) === '0') { return; }
-    @file_put_contents($f, $gestoert ? '1' : '0');
-    @exec('php ' . escapeshellarg(__DIR__ . '/sm_ansage.php') . ' zaehler ' . ($gestoert ? '1' : '0') . ' ' . escapeshellarg((string) $sm_ordner) . " '' 900 >/dev/null 2>&1");
+    $w = $gestoert === null ? '-' : ($gestoert ? '1' : '0');
+    if ($w !== '1' && (string) @file_get_contents($f) === $w) {
+        $modul = $sm_home . '/webfrontend/htmlauth/plugins/' . $sm_ordner . '/meldung.php';
+        if (!is_file($modul)) { return; }
+        require_once $modul;
+        if (strpos((string) @file_get_contents(meld_ort($SM_DATA . '/meldung_stand.json')), '"o":') === false) { return; }
+    }
+    $z = array();
+    @exec('timeout -k 5 15 php ' . escapeshellarg(__DIR__ . '/sm_ansage.php') . ' zaehler ' . $w . ' ' . escapeshellarg((string) $sm_ordner) . " '' " . (int) $frist . ' 2>/dev/null', $z);
+    @file_put_contents($f, strpos(implode("\n", $z), 'ANSAGE;STAND=1') !== false ? $w : '');
 }
 
 /**
  * Gruppe 35 (2.8.13, E-E4): das Lebenszeichen ueber das UDP-Relais des
  * MQTT-Gateways - status/ok (jeder eingeschaltete Lesekopf juenger als die
  * Altersgrenze, dieselbe Rechnung wie Endpunkt und healthcheck), status/ts,
- * status/zaehler (0-999 umlaufend). Alle drei fluechtig.
+ * status/zaehler (0-999 umlaufend). Alle drei fluechtig. Davor die Ansage zum Zaehlerausfall aus derselben Lage;
+ * sie haengt nicht an MQTT ($senden).
  */
-function sm_h_lebenszeichen($cfg, $vz_an)
+function sm_h_lebenszeichen($cfg, $vz_an, $senden)
 {
     global $SM_SHM, $SM_VZJSON, $sm_home;
     $praefix = trim(smg_wert($cfg, 'MAIN', 'MQTTTOPIC', 'smartmeter'), '/');
     $vzd = $vz_an ? smg_vz_json($SM_VZJSON) : null;
-    $lage = smg_kopf_lage($SM_SHM, smg_koepfe($cfg, $vzd),
-                          smg_alter_grenze(smg_wert($cfg, 'MAIN', 'CRON', '5'), $vz_an));
+    $grenze = smg_alter_grenze(smg_wert($cfg, 'MAIN', 'CRON', '5'), $vz_an);
+    $lage = smg_kopf_lage($SM_SHM, smg_koepfe($cfg, $vzd), $grenze);
     $ok = $lage ? 1 : 0;
+    $nie = true;
     foreach ($lage as $l) {
-        if (!$l['ok']) { $ok = 0; }
+        if (!$l['ok']) {
+            $ok = 0;
+            if ($l['alter'] >= 0) { $nie = false; }
+        }
     }
-    if ($lage) { sm_h_ansage($ok === 0); }     // nur mit eingerichtetem Lesekopf
+    if ($lage || $cfg) { sm_h_ansage($lage ? $ok === 0 : null, smg_meldefrist($grenze, $nie)); }     // ohne eingeschalteten Lesekopf still zuruecksetzen, ohne lesbare Konfiguration nichts
+    if (!$senden) { return; }
     $stand = smg_zaehler_weiter($SM_SHM . '/lebenszeichen');
     $udp = smg_mqtt_udpport($sm_home);
     if ($udp <= 0) {
@@ -510,9 +523,7 @@ if ($sm_sperre === false) {
  * der Sperre - nie doppelt in einer Minute. Im MQTT-Gateway V2 Noncached (status/ok, status/zaehler). */
 $sm_cfg = smg_cfg_lesen($SM_CFGDATEI);
 $sm_lg_an = (smg_wert($sm_cfg, 'MAIN', 'READ', '0') === '1');
-if (($sm_vz_an || $sm_lg_an) && smg_wert($sm_cfg, 'MAIN', 'SENDMQTT', '1') === '1') {
-    sm_h_lebenszeichen($sm_cfg, $sm_vz_an);
-}
+sm_h_lebenszeichen($sm_cfg, $sm_vz_an, ($sm_vz_an || $sm_lg_an) && smg_wert($sm_cfg, 'MAIN', 'SENDMQTT', '1') === '1');
 
 /* 2.8.18: Anbieter haus/energie - nur mit HAUS_ENERGIE_EIN = 1 (ab Werk 0, nur ein Anbieter je Haus)
  * und eingeschaltetem MQTT. Auch ohne laufenden Leser: dann geht ok = 0 hinaus, und die Abnehmer
